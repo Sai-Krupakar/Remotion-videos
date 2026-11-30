@@ -8,14 +8,17 @@
   python scripts/pipeline.py --script-file my-script.json --no-upload   # skip the AI step
 
 Topics come from --topic, else the first line of topics.txt (removed once uploaded),
-else the AI invents a new one that avoids previous titles. Settings live in .env
-(see .env.example). Everything is written to outputs/auto/<date>-<slug>/.
+else the AI invents a new one that avoids previous titles. Either way, a topic or title
+that is too similar to something in outputs/auto/history.json is rejected (use --force to
+make it anyway). Settings live in .env (see .env.example). Everything is written to
+outputs/auto/<date>-<slug>/.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import difflib
 import json
 import os
 import re
@@ -189,8 +192,9 @@ def validate(script: dict, work: Path, length: str | None = None) -> list[str]:
         return [f"Validator crashed: {result.stderr.strip()[-1000:]}"]
 
 
-def write_script(topic: str | None, recent_titles: list[str], work: Path, length: str) -> dict:
+def write_script(topic: str | None, history: list[dict], work: Path, length: str) -> dict:
     theme = os.environ.get("CHANNEL_THEME", "short feel-good animated stories with a fun fact or a life lesson")
+    recent_titles = [h["title"] for h in history if h.get("title")]
     if topic:
         request = f"Write a new story for this topic: {topic}"
     else:
@@ -208,6 +212,12 @@ def write_script(topic: str | None, recent_titles: list[str], work: Path, length
                 else ['Reply must have "youtube" and "script".']
         except (ValueError, KeyError, TypeError) as error:
             result, errors = None, [f"Reply was not valid JSON: {error}"]
+        # When the AI picks its own topic, reject a too-similar title instead of re-uploading a near-duplicate.
+        if not errors and result is not None and not topic:
+            duplicate = find_similar(result["youtube"]["title"], history)
+            if duplicate:
+                errors = [f'Title "{result["youtube"]["title"]}" is too close to an earlier video, '
+                          f"{describe(duplicate)}. Invent a clearly different topic."]
         if not errors and result is not None:
             return result
         print("  Script problems:\n    " + "\n    ".join(errors[:10]))
@@ -325,6 +335,36 @@ def remove_topic(topic: str) -> None:
             TOPICS.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
 
+SIMILARITY_THRESHOLD = 0.68
+
+
+def normalize_title(text: str) -> str:
+    return re.sub(r"[^a-z0-9 ]", "", text.lower()).strip()
+
+
+def find_similar(candidate: str, history: list[dict]) -> dict | None:
+    """Returns the closest earlier video if its title or topic looks like a repeat of `candidate`."""
+    target = normalize_title(candidate)
+    if not target:
+        return None
+    best, best_ratio = None, 0.0
+    for entry in history:
+        for value in (entry.get("title"), entry.get("topic")):
+            if not value:
+                continue
+            ratio = difflib.SequenceMatcher(None, target, normalize_title(value)).ratio()
+            if ratio > best_ratio:
+                best, best_ratio = entry, ratio
+    return best if best_ratio >= SIMILARITY_THRESHOLD else None
+
+
+def describe(entry: dict) -> str:
+    bits = [f'"{entry["title"]}"', entry.get("date", "")[:10]]
+    if entry.get("url"):
+        bits.append(entry["url"])
+    return " ".join(bit for bit in bits if bit)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--topic")
@@ -334,6 +374,8 @@ def main() -> None:
                         help="short = ~1-1.5 min portrait Short (default); long = ~3-4 min landscape video")
     parser.add_argument("--resolution", choices=["1080", "720"], default="1080")
     parser.add_argument("--no-upload", action="store_true")
+    parser.add_argument("--force", action="store_true",
+                        help="generate even if the topic/title looks like a repeat of an earlier video")
     parser.add_argument("--auth-only", action="store_true", help="log in to YouTube and save the token")
     args = parser.parse_args()
     load_env()
@@ -350,16 +392,26 @@ def main() -> None:
     scratch = AUTO_DIR / "_work"
     scratch.mkdir(exist_ok=True)
 
+    if topic and not args.force:
+        duplicate = find_similar(topic, history)
+        if duplicate:
+            sys.exit(f"A similar video already exists: {describe(duplicate)}. Pick a different topic, "
+                      "or re-run with --force to make it anyway.")
+
     label = args.script_file or topic or "AI picks a new topic"
     print(f"1/5 Script  ({label})")
     if args.script_file:
         script = json.loads(Path(args.script_file).read_text(encoding="utf-8-sig"))
+        if not args.force:
+            duplicate = find_similar(script.get("title", ""), history)
+            if duplicate:
+                sys.exit(f"A similar video already exists: {describe(duplicate)}. Re-run with --force to make it anyway.")
         errors = validate(script, scratch, args.length)
         if errors:
             sys.exit("Script problems:\n  " + "\n  ".join(errors))
         result = {"script": script, "youtube": {"title": script["title"], "description": script["title"], "tags": []}}
     else:
-        result = write_script(topic, [h["title"] for h in history], scratch, args.length)
+        result = write_script(topic, history, scratch, args.length)
     script, meta = result["script"], result["youtube"]
     script.pop("shotSeconds", None)
     script["voice"] = args.voice or os.environ.get("NARRATION_VOICE") or script.get("voice") or "piper:en_US-ryan-medium"

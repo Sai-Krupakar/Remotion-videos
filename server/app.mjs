@@ -83,6 +83,7 @@ function runJob(job) {
   if (job.topic) args.push("--topic", job.topic);
   if (job.voice) args.push("--voice", job.voice);
   if (job.noUpload) args.push("--no-upload");
+  if (job.force) args.push("--force");
 
   let child;
   try {
@@ -162,6 +163,7 @@ app.post("/api/jobs", (req, res) => {
   const topic = typeof body.topic === "string" ? body.topic.trim().slice(0, 200) : "";
   const voice = typeof body.voice === "string" ? body.voice.trim().slice(0, 100) : "";
   const noUpload = body.noUpload === true;
+  const force = body.force === true;
 
   const job = {
     id: newId(),
@@ -171,6 +173,7 @@ app.post("/api/jobs", (req, res) => {
     topic: topic || null,
     voice: voice || null,
     noUpload,
+    force,
     log: "",
     createdAt: new Date().toISOString(),
     startedAt: null,

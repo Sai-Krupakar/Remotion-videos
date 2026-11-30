@@ -7,6 +7,7 @@ const voiceSelect = document.getElementById("voice");
 const resolutionSelect = document.getElementById("resolution");
 const topicInput = document.getElementById("topic");
 const noUploadInput = document.getElementById("noUpload");
+const forceInput = document.getElementById("force");
 const jobCard = document.getElementById("job-card");
 const jobMeta = document.getElementById("job-meta");
 const logEl = document.getElementById("log");
@@ -54,6 +55,7 @@ function renderJobMeta(job) {
   if (job.topic) parts.push(`<span class="pill">Topic: ${escapeHtml(job.topic)}</span>`);
   if (job.voice) parts.push(`<span class="pill">${escapeHtml(job.voice)}</span>`);
   if (job.noUpload) parts.push('<span class="pill">No upload</span>');
+  if (job.force) parts.push('<span class="pill">Force</span>');
   if (job.error) parts.push(`<span class="pill status-failed">${escapeHtml(job.error)}</span>`);
   jobMeta.innerHTML = parts.join("");
 }
@@ -103,6 +105,7 @@ generateBtn.addEventListener("click", async () => {
     topic: topicInput.value,
     voice: voiceSelect.value,
     noUpload: noUploadInput.checked,
+    force: forceInput.checked,
   };
   try {
     const res = await fetch("/api/jobs", {

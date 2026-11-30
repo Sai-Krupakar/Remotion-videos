@@ -155,8 +155,8 @@ does everything in one run:
    (removed after a successful upload), else Gemini invents one from
    `CHANNEL_THEME` while avoiding earlier titles.
 2. Gemini writes the script JSON. It is checked by `src/story/scriptValidation.ts`
-   (cameras, moves, places, continuity); errors are sent back to the AI, up to
-   4 attempts.
+   (cameras, moves, places, continuity, minimum scene/line count for the chosen
+   length); errors are sent back to the AI, up to 4 attempts.
 3. Piper narrates it (default voice Ryan), then Remotion renders
    `video.mp4` and `thumbnail.jpg` into `outputs/auto/<date>-<slug>/`. Use
    `--length long` for a ~3-4 minute landscape video instead of the default
@@ -166,7 +166,23 @@ does everything in one run:
 
 Useful flags: `--length {short,long}`, `--no-upload` (render only), `--topic "..."`,
 `--script-file my-script.json` (skip the AI), `--voice piper:en_US-amy-medium`,
-`--resolution 720`, `--auth-only` (only sign in to YouTube).
+`--resolution 720`, `--force` (see below), `--auth-only` (only sign in to YouTube).
+
+### Avoiding duplicate videos
+
+Every finished run is recorded in `outputs/auto/history.json` (title, topic,
+date, YouTube link). Before writing or accepting a script, the pipeline
+compares the topic/title against that history (a fuzzy match, so reworded
+titles are caught too):
+
+- If you pass `--topic "..."` (or the web page sends one) and it's too close
+  to an earlier video, the run stops immediately with a message naming the
+  earlier video — no AI call or render is wasted.
+- If the AI invents its own topic and picks something too close to an earlier
+  title, that's treated like a validation error and it's asked to invent a
+  different one (up to the normal 4 attempts).
+- To make a video anyway (e.g. a deliberate "part 2"), add `--force` (CLI) or
+  tick the matching checkbox on the web page.
 
 ### One-time setup
 
