@@ -6,6 +6,7 @@ const hint = document.getElementById("hint");
 const voiceSelect = document.getElementById("voice");
 const resolutionSelect = document.getElementById("resolution");
 const topicInput = document.getElementById("topic");
+const customMinutesInput = document.getElementById("customMinutes");
 const noUploadInput = document.getElementById("noUpload");
 const forceInput = document.getElementById("force");
 const jobCard = document.getElementById("job-card");
@@ -13,14 +14,37 @@ const jobMeta = document.getElementById("job-meta");
 const logEl = document.getElementById("log");
 const historyEl = document.getElementById("history");
 
+function generateLabel() {
+  if (!state.length) return "Choose Short, Long, or enter a custom length";
+  if (state.length === "long") return "Generate long video";
+  if (state.length === "short") return "Generate short video";
+  return `Generate ${state.length}-minute video`;
+}
+
+function updateGenerateButton() {
+  generateBtn.disabled = !state.length;
+  generateBtn.textContent = generateLabel();
+}
+
 function selectLength(length) {
   state.length = length;
+  customMinutesInput.value = "";
   lengthButtons.forEach((btn) => btn.classList.toggle("selected", btn.dataset.length === length));
-  generateBtn.disabled = false;
-  generateBtn.textContent = length === "long" ? "Generate long video" : "Generate short video";
+  updateGenerateButton();
 }
 
 lengthButtons.forEach((btn) => btn.addEventListener("click", () => selectLength(btn.dataset.length)));
+
+customMinutesInput.addEventListener("input", () => {
+  const minutes = parseFloat(customMinutesInput.value);
+  if (customMinutesInput.value && minutes > 0) {
+    state.length = String(minutes);
+    lengthButtons.forEach((btn) => btn.classList.remove("selected"));
+  } else {
+    state.length = null;
+  }
+  updateGenerateButton();
+});
 
 async function loadVoices() {
   const res = await fetch("/api/voices");
@@ -46,10 +70,16 @@ function statusLabel(status) {
   return status;
 }
 
+function lengthLabel(length) {
+  if (length === "long") return "Long";
+  if (length === "short") return "Short";
+  return length ? `${length} min` : "";
+}
+
 function renderJobMeta(job) {
   const parts = [
     `<span class="pill status-${job.status}">${statusLabel(job.status)}</span>`,
-    `<span class="pill">${job.length === "long" ? "Long" : "Short"}</span>`,
+    `<span class="pill">${escapeHtml(lengthLabel(job.length))}</span>`,
     `<span class="pill">${job.resolution}p</span>`,
   ];
   if (job.topic) parts.push(`<span class="pill">Topic: ${escapeHtml(job.topic)}</span>`);
@@ -83,7 +113,7 @@ function watchJob(job) {
     if (data.status === "done" || data.status === "failed") {
       source.close();
       generateBtn.disabled = false;
-      generateBtn.textContent = state.length === "long" ? "Generate long video" : "Generate short video";
+      generateBtn.textContent = generateLabel();
       hint.textContent = data.status === "done" ? "Done! See History below." : "The run failed — see the log above.";
       loadHistory();
     }
@@ -120,7 +150,7 @@ generateBtn.addEventListener("click", async () => {
     watchJob(job);
   } catch (error) {
     generateBtn.disabled = false;
-    generateBtn.textContent = state.length === "long" ? "Generate long video" : "Generate short video";
+    generateBtn.textContent = generateLabel();
     hint.textContent = `Could not start: ${error.message}`;
   }
 });

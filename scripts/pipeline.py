@@ -2,16 +2,17 @@
 
   python scripts/pipeline.py                      # pick a topic, make the video, upload it
   python scripts/pipeline.py --topic "Why bees matter"
-  python scripts/pipeline.py --length long        # ~3-4 min landscape video instead of a Short
+  python scripts/pipeline.py --length long        # ~4-5 min landscape video instead of a Short
+  python scripts/pipeline.py --length 8           # custom length: an ~8 minute landscape video
   python scripts/pipeline.py --no-upload          # make the video only
   python scripts/pipeline.py --auth-only          # one-time YouTube login
   python scripts/pipeline.py --script-file my-script.json --no-upload   # skip the AI step
 
-Topics come from --topic, else the first line of topics.txt (removed once uploaded),
-else the AI invents a new one that avoids previous titles. Either way, a topic or title
-that is too similar to something in outputs/auto/history.json is rejected (use --force to
-make it anyway). Settings live in .env (see .env.example). Everything is written to
-outputs/auto/<date>-<slug>/.
+Topics come from --topic, else the first line of topics.txt (removed once uploaded), else the
+AI invents one (and re-invents it if the idea itself looks like a repeat, before writing a full
+script). Either way, a topic or title too similar to something in outputs/auto/history.json is
+rejected (use --force to make it anyway). Settings live in .env (see .env.example). Everything
+is written to outputs/auto/<date>-<slug>/.
 """
 
 from __future__ import annotations
@@ -36,24 +37,35 @@ TOPICS = ROOT / "topics.txt"
 SECRETS = ROOT / ".secrets"
 EXAMPLE_SCRIPT = ROOT / "src" / "stories" / "little-seed-script.json"
 MAX_ATTEMPTS = 4
+SHORTS_MAX_MINUTES = 1.6  # above this, the video is landscape/regular instead of a portrait Short
+SECONDS_PER_LINE = 3.0  # rough average once narration + pause overhead is included; calibrates scene/line targets
 
 ACTIONS = ["idle", "walking", "running", "jumping", "falling", "sitting", "standing-up", "waving", "talking",
            "thinking", "pointing", "celebrating", "looking-around", "shaking-head", "surprised", "sleeping", "stretching"]
 EXPRESSIONS = ["neutral", "happy", "sad", "angry", "surprised", "confused", "crying", "laughing", "scared", "thinking"]
 
 
-def build_system_prompt(length: str) -> str:
-    if length == "long":
-        video_kind = "a regular YouTube video (landscape, 3-4 minutes long)"
-        scene_rule = ('- "scenes": 32-40 scenes, each {"id": "kebab-case", "place": "<place name>", "lines": '
-                      '[2-3 lines]}.\n  65-80 lines in total, aiming for a video of about 3-4 minutes.')
-        example_note = "a SHORT example below; for this LONG video use about 3x as many scenes and lines, " \
-                        "following the same structure, pacing and continuity rules"
-    else:
-        video_kind = "a YouTube Shorts video (portrait, 1-1.5 minutes long)"
-        scene_rule = ('- "scenes": 10-14 scenes, each {"id": "kebab-case", "place": "<place name>", "lines": '
-                      '[2-3 lines]}.\n  22-30 lines in total.')
-        example_note = "the example below exactly"
+def estimate_lines(minutes: float) -> int:
+    return max(8, round(minutes * 60 / SECONDS_PER_LINE))
+
+
+def min_lines_for(minutes: float) -> int:
+    """A floor well below the target, so a weaker model's attempt isn't rejected for being merely less generous."""
+    return max(6, round(estimate_lines(minutes) * 0.6))
+
+
+def build_system_prompt(minutes: float) -> str:
+    lines = estimate_lines(minutes)
+    lines_low, lines_high = max(6, round(lines * 0.85)), round(lines * 1.2)
+    scenes_low, scenes_high = max(3, round(lines_low / 2.3)), round(lines_high / 2.1)
+    is_short = minutes <= SHORTS_MAX_MINUTES
+    video_kind = f"a YouTube Shorts video (portrait, about {minutes:.1f} minutes long)" if is_short \
+        else f"a regular YouTube video (landscape, about {minutes:.1f} minutes long)"
+    scene_rule = (f'- "scenes": {scenes_low}-{scenes_high} scenes, each {{"id": "kebab-case", "place": '
+                  f'"<place name>", "lines": [2-3 lines]}}.\n  {lines_low}-{lines_high} lines in total, aiming '
+                  f"for a video of about {minutes:.1f} minutes.")
+    example_note = "the example below exactly" if lines_high <= 30 else \
+        f"the structure, pacing and continuity rules of the example below, scaled up to about {lines_high} lines"
     return f"""You write animated explainer stories for a YouTube channel. You are writing {video_kind}. The video
 is drawn automatically from a JSON script: a cartoon stickman hero, simple backgrounds, props, camera moves,
 captions and narration. Reply with ONE JSON object only:
@@ -180,10 +192,10 @@ def parse_json(text: str) -> dict:
     return json.loads(text[start:end + 1])
 
 
-def validate(script: dict, work: Path, length: str | None = None) -> list[str]:
+def validate(script: dict, work: Path, min_lines: int | None = None) -> list[str]:
     path = work / "candidate-script.json"
     path.write_text(json.dumps(script, indent=2), encoding="utf-8")
-    cmd = ["node", "scripts/story-tool.mjs", "validate", str(path)] + ([length] if length else [])
+    cmd = ["node", "scripts/story-tool.mjs", "validate", str(path)] + ([str(min_lines)] if min_lines else [])
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     path.unlink()
     try:
@@ -192,32 +204,49 @@ def validate(script: dict, work: Path, length: str | None = None) -> list[str]:
         return [f"Validator crashed: {result.stderr.strip()[-1000:]}"]
 
 
-def write_script(topic: str | None, history: list[dict], work: Path, length: str) -> dict:
+def pick_topic(history: list[dict]) -> str:
+    """Asks the AI for one topic idea, re-rolling it (not the full script) if it looks like a repeat."""
     theme = os.environ.get("CHANNEL_THEME", "short feel-good animated stories with a fun fact or a life lesson")
-    recent_titles = [h["title"] for h in history if h.get("title")]
-    if topic:
-        request = f"Write a new story for this topic: {topic}"
-    else:
-        avoid = "\n".join(f"- {t}" for t in recent_titles[-40:]) or "- (none yet)"
-        request = f"Invent a fresh, original topic for a channel about {theme}, then write the story. " \
-                  f"Do not repeat or closely resemble these previous videos:\n{avoid}"
-    system_prompt = build_system_prompt(length)
-    messages = [{"role": "user", "text": request}]
+    avoid_source = {h.get("title") for h in history if h.get("title")} | {h.get("topic") for h in history if h.get("topic")}
+    avoid = sorted(a for a in avoid_source if a)[-60:]
+    system_prompt = (f"You invent single-sentence video topics for a YouTube channel about {theme}. Reply with ONE "
+                      'JSON object only: {"topic": str}. The topic is a short, concrete, catchy premise (not just '
+                      "the theme restated) for a family-friendly animated story.")
+    avoid_text = "\n".join(f"- {t}" for t in avoid) or "- (none yet)"
+    messages = [{"role": "user", "text": f"Invent a fresh topic. Do not repeat or closely resemble these previous "
+                                          f"videos:\n{avoid_text}"}]
+    for attempt in range(1, 6):
+        reply = ask_llm(messages, system_prompt)
+        try:
+            topic = str(parse_json(reply)["topic"]).strip()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            topic = ""
+        duplicate = find_similar(topic, history) if topic else None
+        if topic and not duplicate:
+            return topic
+        print(f"  Topic idea rejected (attempt {attempt}): {topic or 'invalid reply'}"
+              + (f" - too similar to {describe(duplicate)}" if duplicate else ""))
+        messages += [
+            {"role": "assistant", "text": reply},
+            {"role": "user", "text": f'"{topic}" is too similar to an earlier video, {describe(duplicate)}. Invent '
+                                      "a clearly different topic." if duplicate else
+                                      'Reply with a valid {"topic": str} JSON object.'},
+        ]
+    sys.exit("The AI could not invent a sufficiently different topic. Try --topic with your own idea.")
+
+
+def write_script(topic: str, work: Path, minutes: float, min_lines: int) -> dict:
+    system_prompt = build_system_prompt(minutes)
+    messages = [{"role": "user", "text": f"Write a new story for this topic: {topic}"}]
     for attempt in range(1, MAX_ATTEMPTS + 1):
         print(f"  Writing script (attempt {attempt})...")
         reply = ask_llm(messages, system_prompt)
         try:
             result = parse_json(reply)
-            errors = validate(result["script"], work, length) if "script" in result and "youtube" in result \
+            errors = validate(result["script"], work, min_lines) if "script" in result and "youtube" in result \
                 else ['Reply must have "youtube" and "script".']
         except (ValueError, KeyError, TypeError) as error:
             result, errors = None, [f"Reply was not valid JSON: {error}"]
-        # When the AI picks its own topic, reject a too-similar title instead of re-uploading a near-duplicate.
-        if not errors and result is not None and not topic:
-            duplicate = find_similar(result["youtube"]["title"], history)
-            if duplicate:
-                errors = [f'Title "{result["youtube"]["title"]}" is too close to an earlier video, '
-                          f"{describe(duplicate)}. Invent a clearly different topic."]
         if not errors and result is not None:
             return result
         print("  Script problems:\n    " + "\n    ".join(errors[:10]))
@@ -318,6 +347,20 @@ def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "video"
 
 
+def parse_length(value: str) -> tuple[str, float]:
+    """Returns (orientation, target_minutes). orientation is "short" (portrait) or "long" (landscape)."""
+    presets = {"short": 1.25, "long": 4.5}
+    if value in presets:
+        return value, presets[value]
+    try:
+        minutes = float(value)
+    except ValueError:
+        sys.exit(f'--length must be "short", "long", or a number of minutes (got "{value}").')
+    if minutes <= 0:
+        sys.exit("--length minutes must be greater than 0.")
+    return ("short" if minutes <= SHORTS_MAX_MINUTES else "long"), minutes
+
+
 def next_topic() -> str | None:
     if TOPICS.exists():
         for line in TOPICS.read_text(encoding="utf-8-sig").splitlines():
@@ -370,8 +413,9 @@ def main() -> None:
     parser.add_argument("--topic")
     parser.add_argument("--script-file", help="use an existing script JSON instead of the AI")
     parser.add_argument("--voice", help="narrator voice, e.g. piper:en_GB-alan-medium (default from .env or Ryan)")
-    parser.add_argument("--length", choices=["short", "long"], default="short",
-                        help="short = ~1-1.5 min portrait Short (default); long = ~3-4 min landscape video")
+    parser.add_argument("--length", default="short",
+                        help='"short" (~1-1.5 min portrait Short, default), "long" (~4-5 min landscape video), '
+                             'or a custom number of minutes, e.g. "8"')
     parser.add_argument("--resolution", choices=["1080", "720"], default="1080")
     parser.add_argument("--no-upload", action="store_true")
     parser.add_argument("--force", action="store_true",
@@ -385,6 +429,8 @@ def main() -> None:
         print(f"YouTube login saved to {SECRETS / 'youtube-token.json'}")
         return
 
+    orientation, minutes = parse_length(args.length)
+    min_lines = min_lines_for(minutes)
     history = json.loads(HISTORY.read_text(encoding="utf-8")) if HISTORY.exists() else []
     from_file = args.topic is None and args.script_file is None
     topic = args.topic or (next_topic() if from_file else None)
@@ -392,26 +438,28 @@ def main() -> None:
     scratch = AUTO_DIR / "_work"
     scratch.mkdir(exist_ok=True)
 
-    if topic and not args.force:
-        duplicate = find_similar(topic, history)
-        if duplicate:
-            sys.exit(f"A similar video already exists: {describe(duplicate)}. Pick a different topic, "
-                      "or re-run with --force to make it anyway.")
-
-    label = args.script_file or topic or "AI picks a new topic"
-    print(f"1/5 Script  ({label})")
     if args.script_file:
         script = json.loads(Path(args.script_file).read_text(encoding="utf-8-sig"))
         if not args.force:
             duplicate = find_similar(script.get("title", ""), history)
             if duplicate:
                 sys.exit(f"A similar video already exists: {describe(duplicate)}. Re-run with --force to make it anyway.")
-        errors = validate(script, scratch, args.length)
+        print(f"1/5 Script  ({args.script_file})")
+        errors = validate(script, scratch, min_lines)
         if errors:
             sys.exit("Script problems:\n  " + "\n  ".join(errors))
         result = {"script": script, "youtube": {"title": script["title"], "description": script["title"], "tags": []}}
     else:
-        result = write_script(topic, history, scratch, args.length)
+        if topic and not args.force:
+            duplicate = find_similar(topic, history)
+            if duplicate:
+                sys.exit(f"A similar video already exists: {describe(duplicate)}. Pick a different topic, "
+                          "or re-run with --force to make it anyway.")
+        if not topic:
+            print("1/5 Script  (AI is choosing a topic...)")
+            topic = pick_topic(history)
+        print(f"1/5 Script  ({topic})")
+        result = write_script(topic, scratch, minutes, min_lines)
     script, meta = result["script"], result["youtube"]
     script.pop("shotSeconds", None)
     script["voice"] = args.voice or os.environ.get("NARRATION_VOICE") or script.get("voice") or "piper:en_US-ryan-medium"
@@ -431,7 +479,7 @@ def main() -> None:
     generate_narration(script, ROOT / "public" / audio_rel, work / "timings.json", work / "transcript.txt")
 
     print("3/5 Render")
-    if args.length == "long":
+    if orientation == "long":
         width, height = ("1920", "1080") if args.resolution == "1080" else ("1280", "720")
     else:
         width, height = ("1080", "1920") if args.resolution == "1080" else ("720", "1280")
@@ -445,7 +493,8 @@ def main() -> None:
     print(f"    {video.relative_to(ROOT)}  ({info['seconds']}s, {info['shots']} shots)")
 
     entry = {"date": dt.datetime.now().isoformat(timespec="seconds"), "title": meta["title"], "topic": topic,
-             "slug": slug, "length": args.length, "seconds": info["seconds"], "resolution": f"{width}x{height}"}
+             "slug": slug, "length": orientation, "targetMinutes": minutes, "seconds": info["seconds"],
+             "resolution": f"{width}x{height}"}
     if args.no_upload:
         print("4/5 Upload skipped (--no-upload)")
     else:

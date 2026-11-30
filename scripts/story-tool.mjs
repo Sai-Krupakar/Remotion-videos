@@ -1,5 +1,5 @@
 // Node helper for the automation pipeline.
-//   node scripts/story-tool.mjs validate <script.json> [short|long]
+//   node scripts/story-tool.mjs validate <script.json> [minLines]
 //   node scripts/story-tool.mjs build <script.json> <timings.json> <audioDir> <props.json> [width] [height]
 import { createRequire } from "node:module";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,8 +23,8 @@ try {
   const tools = createRequire(import.meta.url)(outfile);
 
   if (command === "validate") {
-    const length = args[1] === "long" ? "long" : args[1] === "short" ? "short" : undefined;
-    const errors = tools.validateScript(readJson(args[0]), { length });
+    const minLines = Number(args[1]);
+    const errors = tools.validateScript(readJson(args[0]), { minLines: Number.isFinite(minLines) ? minLines : undefined });
     console.log(JSON.stringify({ errors }));
     process.exitCode = errors.length ? 2 : 0;
   } else if (command === "build") {

@@ -153,34 +153,39 @@ does everything in one run:
 
 1. Picks a topic: `--topic "..."`, else the first line of `topics.txt`
    (removed after a successful upload), else Gemini invents one from
-   `CHANNEL_THEME` while avoiding earlier titles.
+   `CHANNEL_THEME`. Either way the topic is checked against earlier videos
+   before any script gets written — see "Avoiding duplicate videos" below.
 2. Gemini writes the script JSON. It is checked by `src/story/scriptValidation.ts`
-   (cameras, moves, places, continuity, minimum scene/line count for the chosen
-   length); errors are sent back to the AI, up to 4 attempts.
+   (cameras, moves, places, continuity, minimum scene/line count for the
+   requested length); errors are sent back to the AI, up to 4 attempts.
 3. Piper narrates it (default voice Ryan), then Remotion renders
    `video.mp4` and `thumbnail.jpg` into `outputs/auto/<date>-<slug>/`. Use
-   `--length long` for a ~3-4 minute landscape video instead of the default
-   ~1-1.5 minute portrait Short.
+   `--length long` for a ~4-5 minute landscape video instead of the default
+   ~1-1.5 minute portrait Short, or `--length 8` for a custom ~8 minute video
+   (any positive number of minutes; videos over `SHORTS_MAX_MINUTES`, 1.6 min,
+   render as landscape).
 4. Uploads to YouTube as **public**, **not made for kids**, with title,
    description and tags from the AI. Videos of 3 minutes or less get `#Shorts`.
 
-Useful flags: `--length {short,long}`, `--no-upload` (render only), `--topic "..."`,
-`--script-file my-script.json` (skip the AI), `--voice piper:en_US-amy-medium`,
-`--resolution 720`, `--force` (see below), `--auth-only` (only sign in to YouTube).
+Useful flags: `--length {short,long,<minutes>}`, `--no-upload` (render only),
+`--topic "..."`, `--script-file my-script.json` (skip the AI),
+`--voice piper:en_US-amy-medium`, `--resolution 720`, `--force` (see below),
+`--auth-only` (only sign in to YouTube).
 
 ### Avoiding duplicate videos
 
 Every finished run is recorded in `outputs/auto/history.json` (title, topic,
-date, YouTube link). Before writing or accepting a script, the pipeline
-compares the topic/title against that history (a fuzzy match, so reworded
-titles are caught too):
+date, YouTube link). The topic is checked against that history (a fuzzy
+match, so reworded titles are caught too) **before** any script is written:
 
 - If you pass `--topic "..."` (or the web page sends one) and it's too close
   to an earlier video, the run stops immediately with a message naming the
   earlier video — no AI call or render is wasted.
-- If the AI invents its own topic and picks something too close to an earlier
-  title, that's treated like a validation error and it's asked to invent a
-  different one (up to the normal 4 attempts).
+- If you leave the topic blank, the AI is first asked to invent just a topic
+  idea (a cheap, separate call). If that idea is too close to an earlier
+  title, it's told to invent a different one and tries again (up to 5 times)
+  — only once a sufficiently different topic is found does it move on to
+  writing the full script.
 - To make a video anyway (e.g. a deliberate "part 2"), add `--force` (CLI) or
   tick the matching checkbox on the web page.
 
@@ -206,11 +211,13 @@ titles are caught too):
 
 `npm run web` starts a small local control panel at **http://localhost:4000**
 (open it from Chrome/Edge on the same laptop). It needs the one-time setup
-above (Gemini key, YouTube login) done first.
+above (Gemini key, YouTube login) done first. Besides the Short/Long presets,
+there's a custom-length (minutes) field that overrides them.
 
-- Click **Short** (~1-1.5 min, portrait, `#Shorts`) or **Long** (~3-4 min,
-  landscape), optionally type a topic, pick a voice, then press
-  **Generate**. Leave the topic blank to let the AI invent one.
+- Click **Short** (~1-1.5 min, portrait, `#Shorts`) or **Long** (~4-5 min,
+  landscape), or enter a custom length in minutes, optionally type a topic,
+  pick a voice, then press **Generate**. Leave the topic blank to let the AI
+  invent one.
 - The page streams the pipeline's log live and shows "Done" with a YouTube
   link once it's uploaded. Only one video renders at a time; if you start a
   second one while the first is running, it's queued.

@@ -4,10 +4,8 @@ export const SCRIPT_LOCATIONS = ["sidewalk", "garden", "living-room", "park", "s
 export const SCRIPT_CAMERAS = ["wide", "push-in", "pull-out", "close-up", "punch-in", "follow", "prop"];
 export const SCRIPT_MOVES = ["stay", "walk", "run", "enter-left", "enter-right", "exit-left", "exit-right"];
 const MAX_LINE_CHARACTERS = 110;
-// A weaker model sometimes under-delivers on the requested scene count; reject scripts that are too thin.
-const MIN_LINES: Record<string, number> = { short: 18, long: 50 };
 
-export type ValidateOptions = { length?: "short" | "long" };
+export type ValidateOptions = { minLines?: number };
 
 // Checks an (often AI-written) script and returns readable problems; an empty list means it can be built.
 export const validateScript = (input: unknown, options: ValidateOptions = {}): string[] => {
@@ -44,9 +42,9 @@ export const validateScript = (input: unknown, options: ValidateOptions = {}): s
       if (line.location && SCRIPT_LOCATIONS.indexOf(line.location) === -1) errors.push(`${where}: unknown location "${line.location}".`);
     });
   });
-  const minLines = options.length ? MIN_LINES[options.length] : undefined;
+  const minLines = options.minLines;
   if (minLines && totalLines < minLines) {
-    errors.push(`Needs at least ${minLines} lines across more scenes for a ${options.length} video (has ${totalLines}); add more scenes.`);
+    errors.push(`Needs at least ${minLines} lines across more scenes (has ${totalLines}); add more scenes.`);
   }
   if (errors.length) return errors;
 

@@ -22,9 +22,14 @@
       </button>
       <button class="length-btn" data-length="long" id="btn-long">
         <span class="length-title">Long</span>
-        <span class="length-sub">~3-4 min &middot; landscape video</span>
+        <span class="length-sub">~4-5 min &middot; landscape video</span>
       </button>
     </div>
+
+    <label class="field">
+      <span>Or set a custom length in minutes (overrides the buttons above)</span>
+      <input type="number" id="customMinutes" min="0.3" max="30" step="0.1" placeholder="e.g. 8" />
+    </label>
 
     <label class="field">
       <span>Topic (optional — leave blank and the AI will invent one)</span>
@@ -55,7 +60,7 @@
       <span>Generate anyway, even if it looks like a repeat of an earlier video</span>
     </label>
 
-    <button class="generate-btn" id="generate">Choose Short or Long above</button>
+    <button class="generate-btn" id="generate">Choose Short, Long, or enter a custom length</button>
     <p class="hint" id="hint"></p>
   </section>
 

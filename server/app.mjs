@@ -79,7 +79,7 @@ function runJob(job) {
   job.startedAt = new Date().toISOString();
   broadcast(job, { type: "status", data: { status: job.status } });
 
-  const args = ["scripts/pipeline.py", "--length", job.length, "--resolution", job.resolution];
+  const args = ["-u", "scripts/pipeline.py", "--length", job.length, "--resolution", job.resolution];
   if (job.topic) args.push("--topic", job.topic);
   if (job.voice) args.push("--voice", job.voice);
   if (job.noUpload) args.push("--no-upload");
@@ -89,7 +89,9 @@ function runJob(job) {
   try {
     child = spawn(PYTHON, args, {
       cwd: ROOT,
-      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
+      // -u / PYTHONUNBUFFERED: without this, Python block-buffers stdout when piped, so the log would only
+      // appear in bursts (or not at all until exit) instead of streaming live.
+      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" },
     });
   } catch (error) {
     finishJob(job, "failed", null, error instanceof Error ? error.message : String(error));
@@ -156,9 +158,16 @@ app.get("/api/jobs/:id", (req, res) => {
   res.json(job);
 });
 
+function normalizeLength(value) {
+  if (value === "short" || value === "long") return value;
+  const minutes = Number(value);
+  if (Number.isFinite(minutes) && minutes > 0) return String(minutes);
+  return "short";
+}
+
 app.post("/api/jobs", (req, res) => {
   const body = req.body ?? {};
-  const length = body.length === "long" ? "long" : "short";
+  const length = normalizeLength(body.length);
   const resolution = body.resolution === "720" ? "720" : "1080";
   const topic = typeof body.topic === "string" ? body.topic.trim().slice(0, 200) : "";
   const voice = typeof body.voice === "string" ? body.voice.trim().slice(0, 100) : "";
