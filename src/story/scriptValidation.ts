@@ -4,9 +4,13 @@ export const SCRIPT_LOCATIONS = ["sidewalk", "garden", "living-room", "park", "s
 export const SCRIPT_CAMERAS = ["wide", "push-in", "pull-out", "close-up", "punch-in", "follow", "prop"];
 export const SCRIPT_MOVES = ["stay", "walk", "run", "enter-left", "enter-right", "exit-left", "exit-right"];
 const MAX_LINE_CHARACTERS = 110;
+// A weaker model sometimes under-delivers on the requested scene count; reject scripts that are too thin.
+const MIN_LINES: Record<string, number> = { short: 18, long: 50 };
+
+export type ValidateOptions = { length?: "short" | "long" };
 
 // Checks an (often AI-written) script and returns readable problems; an empty list means it can be built.
-export const validateScript = (input: unknown): string[] => {
+export const validateScript = (input: unknown, options: ValidateOptions = {}): string[] => {
   const errors: string[] = [];
   const script = input as StoryScript;
   if (!script || typeof script !== "object") return ["Script must be a JSON object."];
@@ -20,6 +24,7 @@ export const validateScript = (input: unknown): string[] => {
     }
   });
   const sceneIds: string[] = [];
+  let totalLines = 0;
   script.scenes.forEach((scene, sceneIndex) => {
     const label = `Scene ${sceneIndex + 1} ("${scene.id}")`;
     if (!scene.id || !/^[a-z0-9-]+$/.test(scene.id)) errors.push(`${label}: id must be lowercase letters, digits and dashes.`);
@@ -29,6 +34,7 @@ export const validateScript = (input: unknown): string[] => {
       errors.push(`${label}: needs at least one line.`);
       return;
     }
+    totalLines += scene.lines.length;
     scene.lines.forEach((line, lineIndex) => {
       const where = `${label} line ${lineIndex + 1}`;
       if (!line.text || !line.text.trim()) errors.push(`${where}: empty text.`);
@@ -38,6 +44,10 @@ export const validateScript = (input: unknown): string[] => {
       if (line.location && SCRIPT_LOCATIONS.indexOf(line.location) === -1) errors.push(`${where}: unknown location "${line.location}".`);
     });
   });
+  const minLines = options.length ? MIN_LINES[options.length] : undefined;
+  if (minLines && totalLines < minLines) {
+    errors.push(`Needs at least ${minLines} lines across more scenes for a ${options.length} video (has ${totalLines}); add more scenes.`);
+  }
   if (errors.length) return errors;
 
   // Build with placeholder narration lengths to catch schema, range and continuity errors.
@@ -49,3 +59,4 @@ export const validateScript = (input: unknown): string[] => {
   }
   return errors;
 };
+

@@ -5,6 +5,12 @@ import littleSeed from "../src/stories/little-seed-script.json";
 const copy = () => JSON.parse(JSON.stringify(littleSeed));
 
 assert.deepEqual(validateScript(littleSeed), []);
+assert.deepEqual(validateScript(littleSeed, { length: "short" }), []);
+assert.match(validateScript(littleSeed, { length: "long" }).join("\n"), /Needs at least 50 lines/);
+
+const tooThin = copy();
+tooThin.scenes = tooThin.scenes.slice(0, 3);
+assert.match(validateScript(tooThin, { length: "short" }).join("\n"), /Needs at least 18 lines/);
 
 const badCamera = copy();
 badCamera.scenes[0].lines[0].camera = "zoomy";

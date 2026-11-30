@@ -127,7 +127,7 @@ def ask_llm(messages: list[dict], system_prompt: str) -> str:
     for attempt in range(5):
         if provider == "gemini":
             key = os.environ.get("GEMINI_API_KEY") or sys.exit("Set GEMINI_API_KEY in .env (see .env.example).")
-            model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+            model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
             response = session.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key},
@@ -177,13 +177,11 @@ def parse_json(text: str) -> dict:
     return json.loads(text[start:end + 1])
 
 
-def validate(script: dict, work: Path) -> list[str]:
+def validate(script: dict, work: Path, length: str | None = None) -> list[str]:
     path = work / "candidate-script.json"
     path.write_text(json.dumps(script, indent=2), encoding="utf-8")
-    result = subprocess.run(
-        ["node", "scripts/story-tool.mjs", "validate", str(path)], cwd=ROOT, capture_output=True, text=True,
-        encoding="utf-8", errors="replace",
-    )
+    cmd = ["node", "scripts/story-tool.mjs", "validate", str(path)] + ([length] if length else [])
+    result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     path.unlink()
     try:
         return json.loads(result.stdout.strip().splitlines()[-1])["errors"]
@@ -206,7 +204,7 @@ def write_script(topic: str | None, recent_titles: list[str], work: Path, length
         reply = ask_llm(messages, system_prompt)
         try:
             result = parse_json(reply)
-            errors = validate(result["script"], work) if "script" in result and "youtube" in result \
+            errors = validate(result["script"], work, length) if "script" in result and "youtube" in result \
                 else ['Reply must have "youtube" and "script".']
         except (ValueError, KeyError, TypeError) as error:
             result, errors = None, [f"Reply was not valid JSON: {error}"]
@@ -356,7 +354,7 @@ def main() -> None:
     print(f"1/5 Script  ({label})")
     if args.script_file:
         script = json.loads(Path(args.script_file).read_text(encoding="utf-8-sig"))
-        errors = validate(script, scratch)
+        errors = validate(script, scratch, args.length)
         if errors:
             sys.exit("Script problems:\n  " + "\n  ".join(errors))
         result = {"script": script, "youtube": {"title": script["title"], "description": script["title"], "tags": []}}
