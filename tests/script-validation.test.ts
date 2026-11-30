@@ -16,6 +16,14 @@ const badCamera = copy();
 badCamera.scenes[0].lines[0].camera = "zoomy";
 assert.match(validateScript(badCamera).join("\n"), /unknown camera "zoomy"/);
 
+const badAction = copy();
+badAction.scenes[0].lines[0].action = "medium";
+assert.match(validateScript(badAction).join("\n"), /unknown action "medium"/);
+
+const badCastAction = copy();
+badCastAction.scenes[0].lines[0].cast = [{ id: "friend", x: 0.6, action: "medium" }];
+assert.match(validateScript(badCastAction).join("\n"), /cast 1 \("friend"\): unknown action "medium"/);
+
 const longLine = copy();
 longLine.scenes[0].lines[0].text = "word ".repeat(40);
 assert.match(validateScript(longLine).join("\n"), /longer than/);

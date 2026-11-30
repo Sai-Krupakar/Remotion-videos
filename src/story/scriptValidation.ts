@@ -1,8 +1,11 @@
 import { buildStoryFromScript, type StoryScript } from "./scriptToStory";
+import { characterActionSchema, expressionSchema } from "./StorySchema";
 
 export const SCRIPT_LOCATIONS = ["sidewalk", "garden", "living-room", "park", "street", "room", "bedroom", "night"];
 export const SCRIPT_CAMERAS = ["wide", "push-in", "pull-out", "close-up", "punch-in", "follow", "prop"];
 export const SCRIPT_MOVES = ["stay", "walk", "run", "enter-left", "enter-right", "exit-left", "exit-right"];
+export const SCRIPT_ACTIONS = characterActionSchema.options;
+export const SCRIPT_EXPRESSIONS = expressionSchema.options;
 const MAX_LINE_CHARACTERS = 110;
 
 export type ValidateOptions = { minLines?: number };
@@ -40,6 +43,13 @@ export const validateScript = (input: unknown, options: ValidateOptions = {}): s
       if (line.camera && SCRIPT_CAMERAS.indexOf(line.camera) === -1) errors.push(`${where}: unknown camera "${line.camera}".`);
       if (line.move && SCRIPT_MOVES.indexOf(line.move) === -1) errors.push(`${where}: unknown move "${line.move}".`);
       if (line.location && SCRIPT_LOCATIONS.indexOf(line.location) === -1) errors.push(`${where}: unknown location "${line.location}".`);
+      if (line.action && SCRIPT_ACTIONS.indexOf(line.action) === -1) errors.push(`${where}: unknown action "${line.action}".`);
+      if (line.expression && SCRIPT_EXPRESSIONS.indexOf(line.expression) === -1) errors.push(`${where}: unknown expression "${line.expression}".`);
+      (line.cast ?? []).forEach((member, castIndex) => {
+        const castWhere = `${where} cast ${castIndex + 1} ("${member.id}")`;
+        if (member.action && SCRIPT_ACTIONS.indexOf(member.action) === -1) errors.push(`${castWhere}: unknown action "${member.action}".`);
+        if (member.expression && SCRIPT_EXPRESSIONS.indexOf(member.expression) === -1) errors.push(`${castWhere}: unknown expression "${member.expression}".`);
+      });
     });
   });
   const minLines = options.minLines;
