@@ -108,4 +108,5 @@ if (-not $chrome) {
 Write-Host "`nSetup complete. Try:" -ForegroundColor Green
 Write-Host '  npm run dev                                                   # preview in Remotion Studio'
 Write-Host '  npm run render -- --video little-seed --resolution portrait-720'
+Write-Host '  npm run web                                                   # control panel at http://localhost:4000'
 Write-Host '  Automatic videos: add GEMINI_API_KEY to .env, set up YouTube (README), then npm run auto'

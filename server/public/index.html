@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stickman Video Studio</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header>
+  <h1>Stickman Video Studio</h1>
+  <p class="subtitle">One click: AI writes the script, narrates it, renders it, and uploads it to YouTube.</p>
+</header>
+
+<main>
+  <section class="card" id="generate-card">
+    <h2>Generate a video</h2>
+    <div class="length-buttons">
+      <button class="length-btn" data-length="short" id="btn-short">
+        <span class="length-title">Short</span>
+        <span class="length-sub">~1-1.5 min &middot; portrait &middot; #Shorts</span>
+      </button>
+      <button class="length-btn" data-length="long" id="btn-long">
+        <span class="length-title">Long</span>
+        <span class="length-sub">~3-4 min &middot; landscape video</span>
+      </button>
+    </div>
+
+    <label class="field">
+      <span>Topic (optional — leave blank and the AI will invent one)</span>
+      <input type="text" id="topic" placeholder="e.g. Why do cats purr?" maxlength="200" />
+    </label>
+
+    <div class="field-row">
+      <label class="field">
+        <span>Voice</span>
+        <select id="voice"></select>
+      </label>
+      <label class="field">
+        <span>Quality</span>
+        <select id="resolution">
+          <option value="1080">Full (1080p, slower)</option>
+          <option value="720">Draft (720p, faster)</option>
+        </select>
+      </label>
+    </div>
+
+    <label class="checkbox">
+      <input type="checkbox" id="noUpload" />
+      <span>Render only — don't upload to YouTube (for testing)</span>
+    </label>
+
+    <button class="generate-btn" id="generate">Choose Short or Long above</button>
+    <p class="hint" id="hint"></p>
+  </section>
+
+  <section class="card" id="job-card" hidden>
+    <h2>Current run</h2>
+    <div class="job-meta" id="job-meta"></div>
+    <pre class="log" id="log"></pre>
+  </section>
+
+  <section class="card">
+    <h2>History</h2>
+    <div id="history">Loading…</div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -158,11 +158,13 @@ does everything in one run:
    (cameras, moves, places, continuity); errors are sent back to the AI, up to
    4 attempts.
 3. Piper narrates it (default voice Ryan), then Remotion renders
-   `video.mp4` and `thumbnail.jpg` into `outputs/auto/<date>-<slug>/`.
+   `video.mp4` and `thumbnail.jpg` into `outputs/auto/<date>-<slug>/`. Use
+   `--length long` for a ~3-4 minute landscape video instead of the default
+   ~1-1.5 minute portrait Short.
 4. Uploads to YouTube as **public**, **not made for kids**, with title,
    description and tags from the AI. Videos of 3 minutes or less get `#Shorts`.
 
-Useful flags: `--no-upload` (render only), `--topic "..."`,
+Useful flags: `--length {short,long}`, `--no-upload` (render only), `--topic "..."`,
 `--script-file my-script.json` (skip the AI), `--voice piper:en_US-amy-medium`,
 `--resolution 720`, `--auth-only` (only sign in to YouTube).
 
@@ -183,6 +185,26 @@ Useful flags: `--no-upload` (render only), `--topic "..."`,
 3. Test with `npm run auto -- --no-upload`, then run `npm run auto`.
 
 `.env`, `.secrets/` and `outputs/` are git-ignored; never commit them.
+
+### Generate from a web page
+
+`npm run web` starts a small local control panel at **http://localhost:4000**
+(open it from Chrome/Edge on the same laptop). It needs the one-time setup
+above (Gemini key, YouTube login) done first.
+
+- Click **Short** (~1-1.5 min, portrait, `#Shorts`) or **Long** (~3-4 min,
+  landscape), optionally type a topic, pick a voice, then press
+  **Generate**. Leave the topic blank to let the AI invent one.
+- The page streams the pipeline's log live and shows "Done" with a YouTube
+  link once it's uploaded. Only one video renders at a time; if you start a
+  second one while the first is running, it's queued.
+- **History** lists every past run with links to YouTube and to the local
+  file, so you can preview or re-download a video.
+- Leave the server running in a terminal (`npm run web`) while you use the
+  page; stop it with Ctrl+C when you're done. It only listens on
+  `localhost`, so it's reachable from this laptop, not from your phone or
+  other devices (see "Run it on a schedule" below for unattended runs, and
+  ask if you later want phone access set up too).
 
 ### Run it on a schedule
 

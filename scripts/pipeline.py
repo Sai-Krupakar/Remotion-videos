@@ -2,6 +2,7 @@
 
   python scripts/pipeline.py                      # pick a topic, make the video, upload it
   python scripts/pipeline.py --topic "Why bees matter"
+  python scripts/pipeline.py --length long        # ~3-4 min landscape video instead of a Short
   python scripts/pipeline.py --no-upload          # make the video only
   python scripts/pipeline.py --auth-only          # one-time YouTube login
   python scripts/pipeline.py --script-file my-script.json --no-upload   # skip the AI step
@@ -37,19 +38,31 @@ ACTIONS = ["idle", "walking", "running", "jumping", "falling", "sitting", "stand
            "thinking", "pointing", "celebrating", "looking-around", "shaking-head", "surprised", "sleeping", "stretching"]
 EXPRESSIONS = ["neutral", "happy", "sad", "angry", "surprised", "confused", "crying", "laughing", "scared", "thinking"]
 
-SYSTEM_PROMPT = f"""You write short animated explainer stories for a YouTube Shorts channel. The video is drawn
-automatically from a JSON script: a cartoon stickman hero, simple backgrounds, props, camera moves, captions and
-narration. Reply with ONE JSON object only:
+
+def build_system_prompt(length: str) -> str:
+    if length == "long":
+        video_kind = "a regular YouTube video (landscape, 3-4 minutes long)"
+        scene_rule = ('- "scenes": 32-40 scenes, each {"id": "kebab-case", "place": "<place name>", "lines": '
+                      '[2-3 lines]}.\n  65-80 lines in total, aiming for a video of about 3-4 minutes.')
+        example_note = "a SHORT example below; for this LONG video use about 3x as many scenes and lines, " \
+                        "following the same structure, pacing and continuity rules"
+    else:
+        video_kind = "a YouTube Shorts video (portrait, 1-1.5 minutes long)"
+        scene_rule = ('- "scenes": 10-14 scenes, each {"id": "kebab-case", "place": "<place name>", "lines": '
+                      '[2-3 lines]}.\n  22-30 lines in total.')
+        example_note = "the example below exactly"
+    return f"""You write animated explainer stories for a YouTube channel. You are writing {video_kind}. The video
+is drawn automatically from a JSON script: a cartoon stickman hero, simple backgrounds, props, camera moves,
+captions and narration. Reply with ONE JSON object only:
 {{"youtube": {{"title": str (max 90 chars, catchy, no emojis), "description": str (2-4 sentences, then 3-5 hashtags),
   "tags": [5-12 short strings]}},
  "script": <story script>}}
 
-STORY SCRIPT FORMAT (follow the example exactly; any other field is an error):
+STORY SCRIPT FORMAT (follow {example_note}; any other field is an error):
 - "title", "hero": {{"characterType": "toon", "scale": 1.75}}, "places", "scenes". Do not set "voice".
 - "places": every real spot is defined once: {{"<name>": {{"location": L, "props": [fixtures]}}}}.
   L is one of: sidewalk, garden, living-room, park, street, room, bedroom, night.
-- "scenes": 10-14 scenes, each {{"id": "kebab-case", "place": "<place name>", "lines": [2-3 lines]}}.
-  22-30 lines in total. Each line is ONE narrated sentence of 6-14 words, past tense, third person.
+{scene_rule} Each line is ONE narrated sentence of 6-14 words, past tense, third person.
 - Line fields: "text" (required), "move" (stay | walk | run | enter-left | enter-right | exit-left | exit-right),
   "to" (hero x target 0.15-0.85), "action" ({", ".join(ACTIONS)}),
   "expression" ({", ".join(EXPRESSIONS)}), "camera" (wide | push-in | pull-out | close-up | punch-in | follow | prop),
@@ -76,7 +89,7 @@ STORY SCRIPT FORMAT (follow the example exactly; any other field is an error):
 - Content: original, upbeat, family-friendly for a general audience, accurate when explaining facts, no real people,
   brands or copyrighted characters. Strong hook in the first line and a satisfying ending or takeaway.
 
-EXAMPLE SCRIPT:
+EXAMPLE SCRIPT ({example_note}):
 {EXAMPLE_SCRIPT.read_text(encoding="utf-8-sig")}
 """
 
@@ -107,7 +120,7 @@ def http_session():
 
 # ---------------------------------------------------------------- AI script writing
 
-def ask_llm(messages: list[dict]) -> str:
+def ask_llm(messages: list[dict], system_prompt: str) -> str:
     """messages: [{"role": "user"|"assistant", "text": str}]. Returns the model's text reply."""
     session = http_session()
     provider = os.environ.get("LLM_PROVIDER", "gemini").lower()
@@ -119,7 +132,7 @@ def ask_llm(messages: list[dict]) -> str:
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": key},
                 json={
-                    "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+                    "systemInstruction": {"parts": [{"text": system_prompt}]},
                     "contents": [
                         {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["text"]}]}
                         for m in messages
@@ -137,7 +150,7 @@ def ask_llm(messages: list[dict]) -> str:
                 json={
                     "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
                     "response_format": {"type": "json_object"},
-                    "messages": [{"role": "system", "content": SYSTEM_PROMPT}]
+                    "messages": [{"role": "system", "content": system_prompt}]
                     + [{"role": m["role"], "content": m["text"]} for m in messages],
                 },
                 timeout=300,
@@ -178,7 +191,7 @@ def validate(script: dict, work: Path) -> list[str]:
         return [f"Validator crashed: {result.stderr.strip()[-1000:]}"]
 
 
-def write_script(topic: str | None, recent_titles: list[str], work: Path) -> dict:
+def write_script(topic: str | None, recent_titles: list[str], work: Path, length: str) -> dict:
     theme = os.environ.get("CHANNEL_THEME", "short feel-good animated stories with a fun fact or a life lesson")
     if topic:
         request = f"Write a new story for this topic: {topic}"
@@ -186,10 +199,11 @@ def write_script(topic: str | None, recent_titles: list[str], work: Path) -> dic
         avoid = "\n".join(f"- {t}" for t in recent_titles[-40:]) or "- (none yet)"
         request = f"Invent a fresh, original topic for a channel about {theme}, then write the story. " \
                   f"Do not repeat or closely resemble these previous videos:\n{avoid}"
+    system_prompt = build_system_prompt(length)
     messages = [{"role": "user", "text": request}]
     for attempt in range(1, MAX_ATTEMPTS + 1):
         print(f"  Writing script (attempt {attempt})...")
-        reply = ask_llm(messages)
+        reply = ask_llm(messages, system_prompt)
         try:
             result = parse_json(reply)
             errors = validate(result["script"], work) if "script" in result and "youtube" in result \
@@ -318,6 +332,8 @@ def main() -> None:
     parser.add_argument("--topic")
     parser.add_argument("--script-file", help="use an existing script JSON instead of the AI")
     parser.add_argument("--voice", help="narrator voice, e.g. piper:en_GB-alan-medium (default from .env or Ryan)")
+    parser.add_argument("--length", choices=["short", "long"], default="short",
+                        help="short = ~1-1.5 min portrait Short (default); long = ~3-4 min landscape video")
     parser.add_argument("--resolution", choices=["1080", "720"], default="1080")
     parser.add_argument("--no-upload", action="store_true")
     parser.add_argument("--auth-only", action="store_true", help="log in to YouTube and save the token")
@@ -345,7 +361,7 @@ def main() -> None:
             sys.exit("Script problems:\n  " + "\n  ".join(errors))
         result = {"script": script, "youtube": {"title": script["title"], "description": script["title"], "tags": []}}
     else:
-        result = write_script(topic, [h["title"] for h in history], scratch)
+        result = write_script(topic, [h["title"] for h in history], scratch, args.length)
     script, meta = result["script"], result["youtube"]
     script.pop("shotSeconds", None)
     script["voice"] = args.voice or os.environ.get("NARRATION_VOICE") or script.get("voice") or "piper:en_US-ryan-medium"
@@ -365,7 +381,10 @@ def main() -> None:
     generate_narration(script, ROOT / "public" / audio_rel, work / "timings.json", work / "transcript.txt")
 
     print("3/5 Render")
-    width, height = ("1080", "1920") if args.resolution == "1080" else ("720", "1280")
+    if args.length == "long":
+        width, height = ("1920", "1080") if args.resolution == "1080" else ("1280", "720")
+    else:
+        width, height = ("1080", "1920") if args.resolution == "1080" else ("720", "1280")
     info = json.loads(run(["node", "scripts/story-tool.mjs", "build", str(work / "script.json"),
                            str(work / "timings.json"), audio_rel, str(work / "story.json"), width, height]).strip().splitlines()[-1])
     video, thumbnail = work / "video.mp4", work / "thumbnail.jpg"
@@ -375,7 +394,8 @@ def main() -> None:
          "--frame", str(int(info["seconds"] * 30 * 0.3))])
     print(f"    {video.relative_to(ROOT)}  ({info['seconds']}s, {info['shots']} shots)")
 
-    entry = {"date": dt.datetime.now().isoformat(timespec="seconds"), "title": meta["title"], "topic": topic, "slug": slug}
+    entry = {"date": dt.datetime.now().isoformat(timespec="seconds"), "title": meta["title"], "topic": topic,
+             "slug": slug, "length": args.length, "seconds": info["seconds"], "resolution": f"{width}x{height}"}
     if args.no_upload:
         print("4/5 Upload skipped (--no-upload)")
     else:
