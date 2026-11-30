@@ -137,39 +137,50 @@ def http_session():
 
 def ask_llm(messages: list[dict], system_prompt: str) -> str:
     """messages: [{"role": "user"|"assistant", "text": str}]. Returns the model's text reply."""
+    import requests
+
     session = http_session()
     provider = os.environ.get("LLM_PROVIDER", "gemini").lower()
     for attempt in range(5):
-        if provider == "gemini":
-            key = os.environ.get("GEMINI_API_KEY") or sys.exit("Set GEMINI_API_KEY in .env (see .env.example).")
-            model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
-            response = session.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": key},
-                json={
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "contents": [
-                        {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["text"]}]}
-                        for m in messages
-                    ],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.9},
-                },
-                timeout=300,
-            )
-        else:
-            key = os.environ.get("OPENAI_API_KEY") or sys.exit("Set OPENAI_API_KEY in .env.")
-            base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-            response = session.post(
-                f"{base}/chat/completions",
-                headers={"Authorization": f"Bearer {key}"},
-                json={
-                    "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
-                    "response_format": {"type": "json_object"},
-                    "messages": [{"role": "system", "content": system_prompt}]
-                    + [{"role": m["role"], "content": m["text"]} for m in messages],
-                },
-                timeout=300,
-            )
+        try:
+            if provider == "gemini":
+                key = os.environ.get("GEMINI_API_KEY") or sys.exit("Set GEMINI_API_KEY in .env (see .env.example).")
+                model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+                response = session.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": key},
+                    json={
+                        "systemInstruction": {"parts": [{"text": system_prompt}]},
+                        "contents": [
+                            {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["text"]}]}
+                            for m in messages
+                        ],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.9},
+                    },
+                    timeout=300,
+                )
+            else:
+                key = os.environ.get("OPENAI_API_KEY") or sys.exit("Set OPENAI_API_KEY in .env.")
+                base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+                response = session.post(
+                    f"{base}/chat/completions",
+                    headers={"Authorization": f"Bearer {key}"},
+                    json={
+                        "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+                        "response_format": {"type": "json_object"},
+                        "messages": [{"role": "system", "content": system_prompt}]
+                        + [{"role": m["role"], "content": m["text"]} for m in messages],
+                    },
+                    timeout=300,
+                )
+        except requests.exceptions.RequestException as error:
+            # Dropped connections, timeouts etc. raise before there is any response to check a status code on.
+            if attempt < 4:
+                wait = 20 * (attempt + 1)
+                print(f"  AI connection problem ({error.__class__.__name__}); retrying in {wait}s")
+                time.sleep(wait)
+                continue
+            sys.exit(f"AI request kept failing to connect: {error}")
         if response.status_code in (429, 500, 502, 503, 504) and attempt < 4:
             wait = 20 * (attempt + 1)
             print(f"  AI service busy ({response.status_code}); retrying in {wait}s")
