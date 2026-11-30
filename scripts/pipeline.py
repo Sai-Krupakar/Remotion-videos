@@ -238,7 +238,9 @@ def pick_topic(history: list[dict]) -> str:
 def write_script(topic: str, work: Path, minutes: float, min_lines: int) -> dict:
     system_prompt = build_system_prompt(minutes)
     messages = [{"role": "user", "text": f"Write a new story for this topic: {topic}"}]
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    # Longer videos need more lines than a lighter model reliably writes in one shot, so allow more rounds.
+    attempts = MAX_ATTEMPTS if minutes <= SHORTS_MAX_MINUTES else MAX_ATTEMPTS + 3
+    for attempt in range(1, attempts + 1):
         print(f"  Writing script (attempt {attempt})...")
         reply = ask_llm(messages, system_prompt)
         try:
@@ -250,11 +252,22 @@ def write_script(topic: str, work: Path, minutes: float, min_lines: int) -> dict
         if not errors and result is not None:
             return result
         print("  Script problems:\n    " + "\n    ".join(errors[:10]))
+        too_short_only = result is not None and len(errors) == 1 and errors[0].startswith("Needs at least")
+        if too_short_only:
+            # Ask it to extend the draft it already wrote instead of risking a full rewrite going backwards.
+            current_lines = sum(len(scene.get("lines", [])) for scene in result["script"].get("scenes", []))
+            more_scenes = max(2, round((min_lines - current_lines) / 2.3))
+            feedback = (f"Good so far, but it only has {current_lines} lines and needs at least {min_lines}. Keep "
+                        f"every existing scene exactly as written, then add about {more_scenes} new scenes that "
+                        "continue the story (new places if it helps) to reach the target. Reply with the full "
+                        "script: all the original scenes plus the new ones.")
+        else:
+            feedback = "Fix these problems and reply with the full corrected JSON:\n" + "\n".join(errors)
         messages += [
             {"role": "assistant", "text": reply},
-            {"role": "user", "text": "Fix these problems and reply with the full corrected JSON:\n" + "\n".join(errors)},
+            {"role": "user", "text": feedback},
         ]
-    sys.exit("The AI could not produce a valid script. Try again or use a different topic.")
+    sys.exit("The AI could not produce a valid script. Try again, use a different topic, or a shorter --length.")
 
 
 # ---------------------------------------------------------------- YouTube
